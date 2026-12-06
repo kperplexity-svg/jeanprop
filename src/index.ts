@@ -62,13 +62,6 @@ async function getCategories(env: Env): Promise<CategoryRow[]> {
 }
 
 async function isAdminAuthorized(req: Request, env: Env): Promise<boolean> {
-  const bootHdr = req.headers.get("X-Bootstrap-Token") || "";
-  if (bootHdr) {
-    const expectedBoot = await env.SEO_CACHE.get("bootstrap:upload_token");
-    if (expectedBoot && (await timingSafeEqual(bootHdr.trim(), expectedBoot))) {
-      return true;
-    }
-  }
   if (!env.ADMIN_TOKEN) return false;
   const auth = req.headers.get("Authorization") || "";
   if (auth.startsWith("Bearer ")) {

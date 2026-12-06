@@ -15,6 +15,7 @@ export interface VisionInspection {
   is_collage: boolean;
   is_jeans_product: boolean;
   reason: string;
+  slug_en: string;
   garment_description_en: string;
   category_slug: string;
   fit_type_th: string;
@@ -91,6 +92,7 @@ Inspect this product image carefully and return ONLY a valid JSON object (no mar
   "is_collage": boolean, // TRUE if split into multiple framed panels or collage layout
   "is_jeans_product": boolean, // TRUE only if the main subject is denim jeans, denim shorts, or a denim skirt
   "reason": string, // Short explanation in English
+  "slug_en": string, // 3 to 5 lowercase hyphenated English SEO words describing this exact denim item e.g. "dark-indigo-straight-jeans" or "vintage-washed-denim-shorts"
   "garment_description_en": string, // Detailed visual description of ONLY the denim garment itself (cut, waist rise, leg width, wash color, distressing/embroidery/cuff details) suitable for regenerating a clean studio photograph
   "category_slug": string, // One of: womens-jeans, straight-leg, distressed-jeans, washed-jeans, plus-size, shorts-skirts, mens-jeans
   "fit_type_th": string, // Short Thai fit description e.g. "ขากระบอกใหญ่ เอวสูง"
@@ -128,6 +130,7 @@ Title hint: ${titleHint}`;
       is_collage: false,
       is_jeans_product: false,
       reason: "Vision JSON parse failed — fail-closed for safety",
+      slug_en: "denim-jeans",
       garment_description_en: "",
       category_slug: "womens-jeans",
       fit_type_th: "ขากระบอก เอวสูง",
@@ -142,6 +145,7 @@ Title hint: ${titleHint}`;
     is_collage: Boolean(parsed.is_collage),
     is_jeans_product: Boolean(parsed.is_jeans_product),
     reason: String(parsed.reason || ""),
+    slug_en: String(parsed.slug_en || "wholesale-denim-jeans"),
     garment_description_en: String(parsed.garment_description_en || titleHint),
     category_slug: VALID_CATEGORIES.has(cat) ? cat : "womens-jeans",
     fit_type_th: String(parsed.fit_type_th || "ทรงกระบอก เอวสูง"),
@@ -337,7 +341,7 @@ export async function ingestCandidateItem(
   }
 
   // Stage 2: Regenerate Clean Editorial Studio Image into R2
-  const slug = slugifyAscii(vision.garment_description_en || item.title, "jeans");
+  const slug = slugifyAscii(vision.slug_en || vision.garment_description_en || item.title, "jeans");
   const generatedImageUrl = await regenerateStudioImageToR2(env, slug, vision.garment_description_en);
 
   // Stage 3: Generate Thai Wholesale SEO Copy (Zero Prices)

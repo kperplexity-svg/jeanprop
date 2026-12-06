@@ -255,7 +255,7 @@ export function renderProductCard(product: ProductRow, catMap: Map<string, Categ
     <h3 class="product-title"><a href="/products/${esc(product.slug)}">${esc(product.title_th)}</a></h3>
     <p class="product-spec">${esc(product.fit_type)} • ${esc(product.sizes_available)}</p>
     <div class="product-foot">
-      <span class="quote-hint">เรทราคาส่งตามจำนวน • ขอใบเสนอราคา</span>
+      <span class="quote-hint">เรทส่งตามจำนวน • ขอราคา</span>
       <button
         type="button"
         class="btn btn-primary btn-sm btn-full"
@@ -263,8 +263,8 @@ export function renderProductCard(product: ProductRow, catMap: Map<string, Categ
         data-sku="${esc(product.sku)}"
         data-title="${esc(product.title_th)}"
         data-img="${esc(product.image_sm_url || product.image_url)}"
-        data-label="+ เพิ่มลงใบขอราคาส่ง">
-        + เพิ่มลงใบขอราคาส่ง
+        data-label="+ ขอราคาส่ง">
+        + ขอราคาส่ง
       </button>
     </div>
   </div>
@@ -335,9 +335,9 @@ export function renderQuoteForm(
         <div class="field">
           <label for="q_qty">จำนวนที่ต้องการสั่งโดยประมาณ *</label>
           <select id="q_qty" name="quantity_tier" required>
-            <option value="10–29 ตัว (ชุดทดลองขาย คละทรงได้)">10–29 ตัว (ชุดทดลองขาย คละทรงได้)</option>
+            <option value="10–29 ตัว (ชุดทดลอง คละทรง)">10–29 ตัว (ชุดทดลอง คละทรง)</option>
             <option value="30–49 ตัว (เรทขายส่งร้านค้า)">30–49 ตัว (เรทขายส่งร้านค้า)</option>
-            <option value="50–99 ตัว (เรทส่งพิเศษสำหรับร้านประจำ)">50–99 ตัว (เรทส่งพิเศษสำหรับร้านประจำ)</option>
+            <option value="50–99 ตัว (เรทส่งร้านประจำ)">50–99 ตัว (เรทส่งร้านประจำ)</option>
             <option value="100+ ตัว / ยกแพ็กโรงงาน">100+ ตัว / ยกแพ็กโรงงาน</option>
           </select>
         </div>

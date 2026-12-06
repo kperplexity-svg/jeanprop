@@ -40,7 +40,7 @@
       if (skuSet.has(sku)) {
         btn.classList.add("btn-copper");
         btn.classList.remove("btn-primary");
-        btn.textContent = "เลือกแล้ว ✓ (ดูใบขอราคา)";
+        btn.textContent = "เลือกแล้ว ✓";
       } else {
         btn.classList.add("btn-primary");
         btn.classList.remove("btn-copper");

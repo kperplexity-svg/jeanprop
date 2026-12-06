@@ -388,7 +388,7 @@ export function renderCatalogPage(
       </div>
       <form method="get" action="/catalog" style="display:flex;gap:8px;width:100%;max-width:340px;">
         <label class="sr-only" for="cat-search">ค้นหารุ่นกางเกงยีนส์</label>
-        <input id="cat-search" type="search" name="q" value="${esc(q)}" placeholder="ค้นหา เช่น ขากระบอก, สีขาว, สาวอวบ..." style="flex:1;padding:10px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:#fff;">
+        <input id="cat-search" type="search" name="q" value="${esc(q)}" placeholder="ค้นหาทรงยีนส์ สี หรือรุ่น..." style="flex:1;padding:10px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:#fff;">
         <button type="submit" class="btn btn-primary btn-sm">ค้นหา</button>
       </form>
     </div>
