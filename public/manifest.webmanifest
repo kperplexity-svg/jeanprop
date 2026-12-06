@@ -1,0 +1,17 @@
+{
+  "name": "JeansProp ขายส่งกางเกงยีนส์",
+  "short_name": "JeansProp",
+  "description": "แหล่งขายส่งกางเกงยีนส์คุณภาพโรงงาน คละแบบคละไซส์ พร้อมส่งทั่วประเทศไทย",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F4",
+  "theme_color": "#0F1D32",
+  "lang": "th",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

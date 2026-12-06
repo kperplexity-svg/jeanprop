@@ -1,0 +1,22 @@
+{
+  "name": "jeansprop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build": "esbuild src/index.ts --bundle --minify --format=esm --platform=browser --target=es2024 --external:cloudflare:email --outfile=dist/worker.js",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "cf-typegen": "wrangler types"
+  },
+  "dependencies": {
+    "hono": "^4.7.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "latest",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0",
+    "wrangler": "^4.10.0"
+  }
+}

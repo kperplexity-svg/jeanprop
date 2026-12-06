@@ -1,0 +1,71 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jeansprop",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-06",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "routes": [
+    { "pattern": "jeansprop.com", "custom_domain": true },
+    { "pattern": "www.jeansprop.com", "custom_domain": true }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jeansprop-db",
+      "database_id": "aa90ffb8-277f-4fc7-84f4-fe87f9737bd5"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "jeansprop-media"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "SEO_CACHE",
+      "id": "e055606b28984e3ea7636ce2a549d6cf"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "send_email": [
+    {
+      "name": "LEAD_EMAIL",
+      "destination_address": "k.wonglomnil@hotmail.com"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 */6 * * *", "0 2 * * 2,5"]
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.25,
+      "persist": true
+    }
+  },
+  "vars": {
+    "SITE_URL": "https://jeansprop.com",
+    "CDN_URL": "https://cdn.jeansprop.com",
+    "SITE_NAME": "JeansProp ขายส่งกางเกงยีนส์",
+    "LEAD_TO_EMAIL": "k.wonglomnil@hotmail.com",
+    "LEAD_FROM_EMAIL": "leads@jeansprop.com",
+    "TURNSTILE_SITEKEY": "0x4AAAAAAGirKAuH8TsmO8iy",
+    "TURNSTILE_HOSTNAMES": "jeansprop.com,www.jeansprop.com",
+    "INDEXNOW_KEY": "jp2026dec8f4a9c2e7b1d6a3f0e5c8b4a"
+  }
+}
