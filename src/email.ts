@@ -8,7 +8,7 @@ export interface LeadEmailPayload {
   customerEmail: string;
   businessType: string;
   quantityTier: string;
-  selectedItems: Array<{ sku: string; title: string }>;
+  selectedItems: Array<{ sku: string; title: string; qty?: number }>;
   message: string;
   sourcePage: string;
   ipCountry: string;
@@ -34,14 +34,20 @@ export async function sendLeadEmail(
   const fromEmail = env.LEAD_FROM_EMAIL || "leads@jeansprop.com";
   const subject = `[JeansProp ขอราคาส่ง #${lead.refCode}] ${lead.customerName} (${lead.quantityTier})`;
 
+  const totalPcs = lead.selectedItems.reduce((s, i) => s + (i.qty ? Number(i.qty) : 0), 0);
   const itemsText = lead.selectedItems.length
-    ? lead.selectedItems.map((i, idx) => `  ${idx + 1}. [${i.sku}] ${i.title}`).join("\n")
+    ? lead.selectedItems
+        .map((i, idx) => `  ${idx + 1}. [${i.sku}] ${i.title}${i.qty ? ` (ประมาณ ${i.qty} ตัว)` : ""}`)
+        .join("\n") + (totalPcs > 0 ? `\n  รวมที่เลือกทั้งหมดประมาณ ${totalPcs} ตัว` : "")
     : "  - ลูกค้าให้ทีมงานแนะนำรุ่นขายดี / ขอแคตตาล็อกรวม";
 
   const itemsHtml = lead.selectedItems.length
     ? `<ul style="margin:6px 0;padding-left:20px;">${lead.selectedItems
-        .map((i) => `<li><strong>${escHtml(i.sku)}</strong> — ${escHtml(i.title)}</li>`)
-        .join("")}</ul>`
+        .map(
+          (i) =>
+            `<li><strong>${escHtml(i.sku)}</strong> — ${escHtml(i.title)}${i.qty ? ` <span style="color:#a85619;font-weight:700;">(${Number(i.qty)} ตัว)</span>` : ""}</li>`
+        )
+        .join("")}</ul>${totalPcs > 0 ? `<p style="margin:6px 0 0;font-weight:700;color:#0e1b2e;">รวมประมาณ ${totalPcs} ตัว</p>` : ""}`
     : `<p style="margin:4px 0;color:#5c6778;">ลูกค้าไม่ได้ระบุรุ่นเฉพาะ (ให้ทีมงานแนะนำรุ่นขายดี/ส่งแคตตาล็อกรวม)</p>`;
 
   const textBody = [

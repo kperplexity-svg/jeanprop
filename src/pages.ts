@@ -386,10 +386,13 @@ export function renderCatalogPage(
         <h1 class="section-title">${esc(h1)}</h1>
         <p class="section-desc">${esc(intro)}</p>
       </div>
-      <form method="get" action="/catalog" style="display:flex;gap:8px;width:100%;max-width:340px;">
+      <form method="get" action="/catalog" class="catalog-search-form">
         <label class="sr-only" for="cat-search">ค้นหารุ่นกางเกงยีนส์</label>
-        <input id="cat-search" type="search" name="q" value="${esc(q)}" placeholder="ค้นหาทรงยีนส์ สี หรือรุ่น..." style="flex:1;padding:10px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:#fff;">
-        <button type="submit" class="btn btn-primary btn-sm">ค้นหา</button>
+        <div class="search-input-wrap">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
+          <input id="cat-search" type="search" name="q" value="${esc(q)}" placeholder="ค้นหาทรงยีนส์ สี หรือรหัส..." autocomplete="off">
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm btn-pill">ค้นหา</button>
       </form>
     </div>
 
@@ -401,6 +404,11 @@ export function renderCatalogPage(
             `<a class="filter-chip${active?.slug === c.slug ? " active" : ""}" href="/category/${esc(c.slug)}">${esc(c.name_th)}</a>`
         )
         .join("")}
+    </div>
+
+    <div class="live-count-bar">
+      <span id="live-product-count">แสดง ${data.products.length} รุ่นพร้อมส่ง</span>
+      <span>แตะไอคอนตาเพื่อดูสเปกด่วน</span>
     </div>
 
     ${
@@ -970,7 +978,7 @@ export function renderContactPage(env: Env, categories: CategoryRow[]): string {
           เพื่อความเป็นส่วนตัวของลูกค้าและลดปัญหาข้อความรบกวนจากมิจฉาชีพ ทาง JeansProp รับข้อมูลการสั่งซื้อขายส่งทั้งหมดผ่านแบบฟอร์มออนไลน์ที่ปกป้องด้วย <strong>Cloudflare Turnstile</strong> เมื่อส่งข้อมูลแล้ว ทีมงานจะได้รับอีเมลแจ้งเตือนทันทีและติดต่อกลับตามช่องทางที่คุณสะดวก
         </p>
 
-        <div class="steps-grid" style="grid-template-columns:1fr;gap:12px;">
+        <div class="steps-grid stack-always" style="gap:12px;">
           <div class="step-card" style="padding:18px;">
             <span class="step-num">PRIVACY FIRST</span>
             <h2 style="font-size:16px;margin:0 0 4px;">ไม่มีสแปม • ปลอดภัย 100%</h2>
@@ -1052,6 +1060,10 @@ export function renderAdminPage(
     redirects: LegacyRedirectRow[];
     hits: Array<{ path: string; hit_count: number; referer: string; last_seen_at: string }>;
     counts: { products: number; articles: number; leads: number; rejectedText: number };
+    cronStatus?: {
+      lastFeedSync: Record<string, unknown> | null;
+      lastArticleGen: Record<string, unknown> | null;
+    };
   }
 ): string {
   if (!authed || !data) {
@@ -1071,61 +1083,123 @@ export function renderAdminPage(
 </body></html>`;
   }
 
+  const enabledFeedsCount = data.feeds.filter((f) => f.enabled === 1).length;
+  const lastFeedSyncAt = String(data.cronStatus?.lastFeedSync?.ranAt || "รอการทำงานรอบถัดไป / กดรันทันที");
+  const lastArticleAt = String(data.cronStatus?.lastArticleGen?.ranAt || "รอวันอังคาร/ศุกร์ 09:00 น. (ICT)");
+
   return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>JeansProp Admin &amp; Auto-Source Console</title><link rel="stylesheet" href="/assets/styles.css"></head>
 <body style="padding-bottom:40px;">
 <header class="site-header"><div class="container header-inner">
   <a class="brand" href="/admin"><span class="brand-mark">JP</span><span>JeansProp Admin</span></a>
-  <div style="display:flex;gap:10px;">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <button type="button" id="test-email-btn" class="btn btn-outline btn-sm">ทดสอบอีเมล</button>
+    <button type="button" id="ping-indexnow-btn" class="btn btn-outline btn-sm">Ping IndexNow</button>
     <a class="btn btn-outline btn-sm" href="/" target="_blank">ดูหน้าเว็บ</a>
-    <form method="post" action="/admin/logout"><button class="btn btn-ghost btn-sm" type="submit">ออกจากระบบ</button></form>
+    <form method="post" action="/admin/logout"><button class="btn btn-ghost btn-sm" type="submit">ออก</button></form>
   </div>
 </div></header>
 
-<main class="container" style="padding-block:28px;">
-  <div class="steps-grid" style="margin-bottom:28px;">
+<main class="container" style="padding-block:24px;">
+  <div id="global-admin-msg" class="form-status" style="margin-bottom:16px;"></div>
+
+  <div class="steps-grid" style="margin-bottom:20px;">
     <div class="step-card"><span class="step-num">PRODUCTS</span><div class="metric-val">${data.counts.products}</div><span class="metric-lbl">รุ่นสินค้าขายส่งออนไลน์</span></div>
+    <div class="step-card"><span class="step-num">ACTIVE FEEDS</span><div class="metric-val">${enabledFeedsCount} / ${data.feeds.length}</div><span class="metric-lbl">ฟีด Auto-Sync ที่เปิดใช้งาน</span></div>
     <div class="step-card"><span class="step-num">LEADS</span><div class="metric-val">${data.counts.leads}</div><span class="metric-lbl">ใบขอราคาส่งทั้งหมด</span></div>
-    <div class="step-card"><span class="step-num">ARTICLES</span><div class="metric-val">${data.counts.articles}</div><span class="metric-lbl">บทความ SEO</span></div>
     <div class="step-card"><span class="step-num">TEXT FILTERED</span><div class="metric-val">${data.counts.rejectedText}</div><span class="metric-lbl">รูปติดตัวหนังสือที่คัดทิ้งอัตโนมัติ</span></div>
   </div>
 
-  <div class="quote-layout" style="margin-bottom:32px;">
+  <div class="form-card" style="margin-bottom:24px;padding:18px 22px;">
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;">
+      <div>
+        <span class="pill-badge pill-ok">Cloudflare Cron Triggers Active</span>
+        <div style="font-size:13.5px;color:var(--ink-700);margin-top:6px;">
+          <strong>1) Auto Feed Sync</strong> (<code>0 */6 * * *</code> ทุก 6 ชม.): รันล่าสุด <code>${esc(lastFeedSyncAt)}</code><br>
+          <strong>2) Auto SEO Article</strong> (<code>0 2 * * 2,5</code> อังคาร &amp; ศุกร์ 09:00 น.): รันล่าสุด <code>${esc(lastArticleAt)}</code>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="run-sync-btn" class="btn btn-copper btn-sm">รัน Auto-Sync ฟีดตอนนี้</button>
+        <button type="button" id="run-article-btn" class="btn btn-primary btn-sm">สร้างบทความ SEO ทันที</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="form-card" style="margin-bottom:24px;overflow-x:auto;">
+    <h2 style="margin:0 0 12px;font-size:18px;">รายการฟีด Auto-Source (Shopee / Lazada / Google Sheets CSV)</h2>
+    <table class="spec-table" style="margin:0;">
+      <thead><tr><th>ชื่อฟีด / URL</th><th>แพลตฟอร์ม</th><th>สถานะ</th><th>สถิติ</th><th>รันล่าสุด</th><th>จัดการ</th></tr></thead>
+      <tbody>
+        ${
+          data.feeds.length
+            ? data.feeds
+                .map(
+                  (f) => `<tr>
+              <td><strong>${esc(f.name)}</strong><br><small style="word-break:break-all;color:var(--ink-500);">${esc(f.feed_url)}</small></td>
+              <td><code>${esc(f.platform)}</code><br><small>${esc(f.default_category)}</small></td>
+              <td><span class="pill-badge ${f.enabled ? "pill-ok" : "pill-muted"}">${f.enabled ? "เปิด Auto" : "ปิดไว้"}</span><br><small>${esc(f.last_status)}</small></td>
+              <td>นำเข้า: <strong>${f.items_imported}</strong><br>คัดออก (ตัวอักษร): <strong>${f.items_rejected_text}</strong></td>
+              <td><small>${esc(f.last_synced_at || "-")}</small></td>
+              <td style="white-space:nowrap;">
+                <button type="button" class="btn btn-outline btn-sm" style="min-height:34px;padding:4px 10px;font-size:12.5px;" data-toggle-feed="${f.id}" data-next="${f.enabled ? 0 : 1}">${f.enabled ? "หยุด" : "เปิด Auto"}</button>
+                <button type="button" class="btn btn-ghost btn-sm" style="min-height:34px;padding:4px 10px;font-size:12.5px;color:var(--danger);" data-delete-feed="${f.id}">ลบ</button>
+              </td>
+            </tr>`
+                )
+                .join("")
+            : `<tr><td colspan="6" style="color:var(--ink-500);">ยังไม่มีฟีด — เพิ่มฟีด Shopee/Lazada/Google Sheets CSV ด้านล่างได้เลยครับ</td></tr>`
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="quote-layout" style="margin-bottom:28px;">
     <div class="form-card">
-      <h2 style="margin:0 0 10px;font-size:19px;">1. เพิ่มฟีด Shopee / Lazada (Auto-Sync ทุก 6 ชม.)</h2>
-      <p style="margin:0 0 16px;font-size:13.5px;color:var(--ink-500);">รองรับ JSON, CSV, RSS/XML — ทุกรูปจะผ่าน AI Vision ตรวจตัวหนังสือแปะก่อน และ Gen ภาพสตูดิโอใหม่เข้า R2 อัตโนมัติ</p>
+      <h2 style="margin:0 0 8px;font-size:18px;">1. เพิ่มฟีดอัตโนมัติ (JSON / CSV / Google Sheets / RSS)</h2>
+      <p style="margin:0 0 14px;font-size:13.5px;color:var(--ink-500);">วาง URL ฟีด Shopee Affiliate, Lazada, หรือ Google Sheets (Publish to CSV) ระบบจะดึงอัตโนมัติทุก 6 ชม. คัดกรองรูปไร้ตัวหนังสือด้วย AI Vision และเจนภาพสตูดิโอใหม่ลง R2</p>
       <form id="add-feed-form" class="form-grid">
         <div class="field"><label>ชื่อฟีด</label><input name="name" required placeholder="เช่น Shopee Affiliate Jeans Feed"></div>
         <div class="form-grid form-grid-2">
-          <div class="field"><label>แพลตฟอร์ม</label><select name="platform"><option value="shopee">Shopee</option><option value="lazada">Lazada</option><option value="json_feed">JSON/CSV Feed</option></select></div>
+          <div class="field"><label>แพลตฟอร์ม</label><select name="platform"><option value="shopee">Shopee</option><option value="lazada">Lazada</option><option value="google_sheets">Google Sheets CSV</option><option value="json_feed">JSON / XML Feed</option></select></div>
           <div class="field"><label>หมวดหมู่เริ่มต้น</label><select name="default_category"><option value="womens-jeans">ยีนส์ผู้หญิง</option><option value="straight-leg">ขากระบอก/แบกกี้</option><option value="distressed-jeans">แต่งขาด/ปักลาย</option><option value="plus-size">สาวอวบไซส์ใหญ่</option><option value="shorts-skirts">ขาสั้น/กระโปรง</option><option value="mens-jeans">ยีนส์ผู้ชาย</option></select></div>
         </div>
-        <div class="field"><label>Feed URL (JSON / CSV / XML)</label><input name="feed_url" type="url" required placeholder="https://..."></div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          <button type="submit" class="btn btn-primary btn-sm">บันทึกฟีด</button>
-          <button type="button" id="run-sync-btn" class="btn btn-copper btn-sm">รัน Auto-Sync ตอนนี้</button>
-          <button type="button" id="run-article-btn" class="btn btn-outline btn-sm">สร้างบทความ SEO อัตโนมัติ</button>
-        </div>
+        <div class="field"><label>Feed URL (รองรับ https://...)</label><input name="feed_url" type="url" required placeholder="https://..."></div>
+        <button type="submit" class="btn btn-primary btn-sm">บันทึกและเปิดใช้งาน Auto-Sync</button>
         <div id="feed-msg" class="form-status"></div>
       </form>
     </div>
 
     <div class="form-card">
-      <h2 style="margin:0 0 10px;font-size:19px;">2. ทดสอบนำเข้า 1 รายการ (AI คัดกรองตัวหนังสือ + Gen ภาพใหม่)</h2>
-      <form id="ingest-one-form" class="form-grid">
+      <h2 style="margin:0 0 8px;font-size:18px;">2. นำเข้าแบบ Bulk CSV/JSON หรือทีละรายการ</h2>
+      <form id="ingest-one-form" class="form-grid" style="margin-bottom:18px;">
         <div class="field"><label>ชื่อสินค้าต้นทาง (จาก Shopee/Lazada)</label><input name="title" required placeholder="เช่น กางเกงยีนส์ขากระบอกเอวสูง ผ้าไม่ยืด"></div>
         <div class="field"><label>ลิงก์รูปสินค้าต้นทาง (Image URL)</label><input name="image_url" type="url" required placeholder="https://..."></div>
         <div class="form-grid form-grid-2">
           <div class="field"><label>แพลตฟอร์ม</label><select name="platform"><option value="shopee">Shopee</option><option value="lazada">Lazada</option></select></div>
           <div class="field"><label>ลิงก์สินค้าต้นทาง (ถ้ามี)</label><input name="source_url" type="url" placeholder="https://shopee.co.th/..."></div>
         </div>
-        <button type="submit" class="btn btn-copper btn-sm">ตรวจรูปด้วย AI Vision &amp; Gen ภาพสตูดิโอใหม่</button>
+        <button type="submit" class="btn btn-copper btn-sm">ตรวจด้วย AI Vision &amp; เจนภาพสตูดิโอใหม่</button>
         <div id="ingest-msg" class="form-status"></div>
+      </form>
+
+      <hr style="border:0;border-top:1px solid var(--border);margin:14px 0;">
+      <form id="bulk-import-form" class="form-grid">
+        <div class="field">
+          <label>วางข้อมูล CSV หรือ JSON จาก Shopee/Lazada Export (รันทีละ 5 รายการ)</label>
+          <textarea name="payload" rows="3" required placeholder="title,image_url,url&#10;กางเกงยีนส์เอวสูง,https://...,https://shopee.co.th/..."></textarea>
+        </div>
+        <div class="form-grid form-grid-2">
+          <div class="field"><select name="platform"><option value="shopee">Shopee</option><option value="lazada">Lazada</option></select></div>
+          <div class="field"><select name="default_category"><option value="womens-jeans">ยีนส์ผู้หญิง</option><option value="straight-leg">ขากระบอก/แบกกี้</option><option value="distressed-jeans">แต่งขาด/ปักลาย</option><option value="plus-size">สาวอวบไซส์ใหญ่</option><option value="shorts-skirts">ขาสั้น/กระโปรง</option><option value="mens-jeans">ยีนส์ผู้ชาย</option></select></div>
+        </div>
+        <button type="submit" class="btn btn-outline btn-sm">นำเข้าแบบ Bulk (AI คัดรูป + เจนภาพใหม่)</button>
+        <div id="bulk-msg" class="form-status"></div>
       </form>
     </div>
   </div>
 
-  <div class="form-card" style="margin-bottom:28px;overflow-x:auto;">
-    <h2 style="margin:0 0 14px;font-size:19px;">คำขอใบเสนอราคาส่งล่าสุด (ส่งเข้า ${esc(env.LEAD_TO_EMAIL)})</h2>
+  <div class="form-card" style="margin-bottom:24px;overflow-x:auto;">
+    <h2 style="margin:0 0 12px;font-size:18px;">คำขอใบเสนอราคาส่งล่าสุด (ส่งเข้า ${esc(env.LEAD_TO_EMAIL)})</h2>
     <table class="spec-table" style="margin:0;">
       <thead><tr><th>Ref / เวลา</th><th>ลูกค้า / ร้าน</th><th>ช่องทางติดต่อ</th><th>จำนวน</th><th>รุ่นที่เลือก &amp; ข้อความ</th><th>Email</th></tr></thead>
       <tbody>
@@ -1149,8 +1223,8 @@ export function renderAdminPage(
     </table>
   </div>
 
-  <div class="form-card" style="margin-bottom:28px;overflow-x:auto;">
-    <h2 style="margin:0 0 14px;font-size:19px;">บันทึก AI Vision Text-Overlay Filter &amp; Auto-Source Logs</h2>
+  <div class="form-card" style="margin-bottom:24px;overflow-x:auto;">
+    <h2 style="margin:0 0 12px;font-size:18px;">บันทึก AI Vision Text-Overlay Filter &amp; Auto-Source Logs</h2>
     <table class="spec-table" style="margin:0;">
       <thead><tr><th>เวลา</th><th>ต้นทาง</th><th>ผลการตรวจภาพ (AI Vision)</th><th>การดำเนินการ</th><th>ลิงก์ใหม่</th></tr></thead>
       <tbody>
@@ -1199,30 +1273,64 @@ export function renderAdminPage(
   </div>
 </main>
 <script>
-async function postJson(url, body, msgEl) {
+async function reqJson(method, url, body, msgEl) {
   msgEl.className = "form-status";
   msgEl.textContent = "กำลังประมวลผล...";
   msgEl.style.display = "block";
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const r = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
   const d = await r.json().catch(() => ({}));
   msgEl.className = "form-status " + (r.ok && d.ok !== false ? "ok" : "err");
   msgEl.textContent = JSON.stringify(d, null, 2);
+  return { ok: r.ok && d.ok !== false, data: d };
 }
-document.getElementById("add-feed-form").addEventListener("submit", (e) => {
+const globalMsg = document.getElementById("global-admin-msg");
+document.getElementById("add-feed-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const fd = Object.fromEntries(new FormData(e.target).entries());
-  postJson("/api/admin/feeds", fd, document.getElementById("feed-msg"));
+  const res = await reqJson("POST", "/api/admin/feeds", fd, document.getElementById("feed-msg"));
+  if (res.ok) setTimeout(() => location.reload(), 900);
 });
 document.getElementById("run-sync-btn").addEventListener("click", () => {
-  postJson("/api/admin/sync-feeds", {}, document.getElementById("feed-msg"));
+  reqJson("POST", "/api/admin/sync-feeds", {}, globalMsg);
 });
 document.getElementById("run-article-btn").addEventListener("click", () => {
-  postJson("/api/admin/generate-article", {}, document.getElementById("feed-msg"));
+  reqJson("POST", "/api/admin/generate-article", {}, globalMsg);
+});
+document.getElementById("test-email-btn").addEventListener("click", () => {
+  reqJson("POST", "/api/admin/test-email", {}, globalMsg);
+});
+document.getElementById("ping-indexnow-btn").addEventListener("click", () => {
+  reqJson("POST", "/api/admin/ping-indexnow", {}, globalMsg);
 });
 document.getElementById("ingest-one-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const fd = Object.fromEntries(new FormData(e.target).entries());
-  postJson("/api/admin/ingest-item", fd, document.getElementById("ingest-msg"));
+  reqJson("POST", "/api/admin/ingest-item", fd, document.getElementById("ingest-msg"));
+});
+document.getElementById("bulk-import-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const fd = Object.fromEntries(new FormData(e.target).entries());
+  reqJson("POST", "/api/admin/import-bulk", fd, document.getElementById("bulk-msg"));
+});
+document.querySelectorAll("[data-toggle-feed]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const id = btn.getAttribute("data-toggle-feed");
+    const enabled = Number(btn.getAttribute("data-next"));
+    const res = await reqJson("PATCH", "/api/admin/feeds/" + id, { enabled }, globalMsg);
+    if (res.ok) location.reload();
+  });
+});
+document.querySelectorAll("[data-delete-feed]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    if (!confirm("ต้องการลบฟีดนี้ใช่ไหม?")) return;
+    const id = btn.getAttribute("data-delete-feed");
+    const res = await reqJson("DELETE", "/api/admin/feeds/" + id, null, globalMsg);
+    if (res.ok) location.reload();
+  });
 });
 </script>
 </body></html>`;

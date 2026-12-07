@@ -183,13 +183,23 @@ export function renderLayout(
     </div>
   </footer>
 
-  <!-- Sticky Mobile Action Bar -->
-  <div class="mobile-sticky-bar" role="region" aria-label="เมนูด่วนมือถือ">
-    <button type="button" class="btn btn-outline btn-sm" data-open-drawer="bag-drawer">
-      รุ่นที่เลือก (<span data-bag-count>0</span>)
+  <!-- App-Like Frosted Mobile Bottom Dock -->
+  <nav class="mobile-dock" aria-label="เมนูด่วนมือถือ">
+    <a class="dock-item" href="/"${meta.activeNav === "home" ? ' aria-current="page"' : ""}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+      <span>หน้าแรก</span>
+    </a>
+    <a class="dock-item" href="/catalog"${meta.activeNav === "catalog" ? ' aria-current="page"' : ""}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span>แคตตาล็อก</span>
+    </a>
+    <button type="button" class="dock-item" data-open-drawer="bag-drawer" aria-label="เปิดรายการขอราคาส่ง">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>
+      <span class="dock-badge" data-bag-count>0</span>
+      <span>รายการ</span>
     </button>
-    <a class="btn btn-primary btn-sm" href="/contact#quote-form">ขอใบเสนอราคาส่งฟรี</a>
-  </div>
+    <a class="dock-cta" href="/contact#quote-form">ขอเรทส่งฟรี</a>
+  </nav>
 
   <!-- Mobile Navigation Drawer -->
   <div class="mobile-drawer" id="nav-drawer" aria-hidden="true" role="dialog" aria-modal="true" aria-label="เมนูนำทาง">
@@ -201,12 +211,12 @@ export function renderLayout(
       </div>
       <div class="drawer-body">
         <nav class="drawer-nav">
-          ${navItems.map((n) => `<a href="${n.href}">${n.label}</a>`).join("")}
+          ${navItems.map((n) => `<a href="${n.href}"><span>${n.label}</span><span style="color:var(--ink-500);font-size:14px;">&rsaquo;</span></a>`).join("")}
         </nav>
         <hr style="border:0;border-top:1px solid var(--border);margin:16px 0;">
-        <p style="font-size:12.5px;font-weight:700;color:var(--copper-600);margin:0 0 8px;">หมวดหมู่กางเกงยีนส์</p>
+        <p style="font-size:12px;font-weight:700;letter-spacing:0.06em;color:var(--copper-600);margin:0 0 8px;">หมวดหมู่กางเกงยีนส์ขายส่ง</p>
         <nav class="drawer-nav">
-          ${categories.map((c) => `<a href="/category/${esc(c.slug)}" style="font-size:14.5px;font-weight:500;">${esc(c.name_th)}</a>`).join("")}
+          ${categories.map((c) => `<a href="/category/${esc(c.slug)}" style="font-size:14.5px;font-weight:500;"><span>${esc(c.name_th)}</span><span style="color:var(--ink-500);font-size:13px;">&rsaquo;</span></a>`).join("")}
         </nav>
       </div>
       <div class="drawer-foot">
@@ -215,23 +225,44 @@ export function renderLayout(
     </div>
   </div>
 
-  <!-- Slide-over Wholesale Quote Request Bag Drawer -->
+  <!-- Bottom Sheet (Mobile) / Slide-Over (Desktop): Wholesale Quote Request Bag -->
   <div class="mobile-drawer" id="bag-drawer" aria-hidden="true" role="dialog" aria-modal="true" aria-label="รายการขอใบเสนอราคาส่ง">
     <div class="drawer-backdrop"></div>
     <div class="drawer-panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="drawer-head">
-        <h2>รายการขอราคาส่ง (<span data-bag-count>0</span>)</h2>
+        <h2>ใบขอราคาส่ง (<span data-bag-count>0</span> รุ่น)</h2>
         <button type="button" class="drawer-close" data-close-drawer aria-label="ปิด">&times;</button>
       </div>
       <div class="drawer-body">
         <div id="quote-bag-list" class="bag-list"></div>
       </div>
-      <div class="drawer-foot" style="display:grid;gap:8px;">
-        <a href="/contact#quote-form" class="btn btn-primary btn-full">ไปหน้ากรอกข้อมูลขอราคาส่ง &rarr;</a>
-        <button type="button" class="btn btn-ghost btn-sm btn-full" data-close-drawer>เลือกดูรุ่นเพิ่มเติม</button>
+      <div class="drawer-foot">
+        <div id="quote-bag-summary" class="bag-summary" style="display:none;"></div>
+        <div style="display:grid;gap:8px;">
+          <a href="/contact#quote-form" class="btn btn-copper btn-full">ส่งข้อมูลขอใบเสนอราคาส่ง &rarr;</a>
+          <button type="button" class="btn btn-ghost btn-sm btn-full" data-close-drawer>เลือกดูรุ่นเพิ่มเติม</button>
+        </div>
       </div>
     </div>
   </div>
+
+  <!-- Bottom Sheet (Mobile) / Slide-Over (Desktop): Quick-View Product Specs -->
+  <div class="mobile-drawer" id="quickview-drawer" aria-hidden="true" role="dialog" aria-modal="true" aria-label="ดูสเปกสินค้าแบบเร็ว">
+    <div class="drawer-backdrop"></div>
+    <div class="drawer-panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="drawer-head">
+        <h2>ดูสเปกสินค้าขายส่ง</h2>
+        <button type="button" class="drawer-close" data-close-drawer aria-label="ปิด">&times;</button>
+      </div>
+      <div class="drawer-body" id="qv-body"></div>
+      <div class="drawer-foot" id="qv-foot" style="display:grid;gap:8px;"></div>
+    </div>
+  </div>
+
+  <!-- Floating Non-Blocking Toast -->
+  <div id="jp-toast" class="jp-toast" role="status" aria-live="polite"></div>
 
   <script src="/assets/app.js" defer></script>
 </body>
@@ -240,16 +271,43 @@ export function renderLayout(
 
 export function renderProductCard(product: ProductRow, catMap: Map<string, CategoryRow>): string {
   const catName = catMap.get(product.category_slug)?.name_th || "กางเกงยีนส์ขายส่ง";
-  return `<article class="product-card">
-  <a class="product-media" href="/products/${esc(product.slug)}">
-    <img
-      src="${esc(product.image_sm_url || product.image_url)}"
-      srcset="${esc(product.image_sm_url || product.image_url)} 480w, ${esc(product.image_url)} 900w"
-      sizes="(max-width: 640px) 46vw, (max-width: 1024px) 30vw, 280px"
-      alt="${esc(product.image_alt)}"
-      width="480" height="643" loading="lazy" decoding="async">
-    <span class="product-sku">${esc(product.sku)}</span>
-  </a>
+  const searchIndex = [
+    product.sku,
+    product.title_th,
+    product.subtitle_th,
+    catName,
+    product.fit_type,
+    product.wash_color,
+    product.fabric_spec,
+  ].join(" ");
+  return `<article class="product-card" data-product-card data-search-text="${esc(searchIndex)}">
+  <div class="product-media-wrap">
+    <a class="product-media" href="/products/${esc(product.slug)}">
+      <img
+        src="${esc(product.image_sm_url || product.image_url)}"
+        srcset="${esc(product.image_sm_url || product.image_url)} 480w, ${esc(product.image_url)} 900w"
+        sizes="(max-width: 640px) 46vw, (max-width: 1024px) 30vw, 280px"
+        alt="${esc(product.image_alt)}"
+        width="480" height="643" loading="lazy" decoding="async">
+      <span class="product-sku">${esc(product.sku)}</span>
+    </a>
+    <button
+      type="button"
+      class="qv-btn"
+      data-quick-view
+      data-sku="${esc(product.sku)}"
+      data-title="${esc(product.title_th)}"
+      data-img="${esc(product.image_url)}"
+      data-slug="${esc(product.slug)}"
+      data-cat="${esc(catName)}"
+      data-fit="${esc(product.fit_type)}"
+      data-fabric="${esc(product.fabric_spec)}"
+      data-wash="${esc(product.wash_color)}"
+      data-sizes="${esc(product.sizes_available)}"
+      aria-label="ดูสเปกแบบเร็ว ${esc(product.sku)}">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+  </div>
   <div class="product-body">
     <span class="product-cat">${esc(catName)}</span>
     <h3 class="product-title"><a href="/products/${esc(product.slug)}">${esc(product.title_th)}</a></h3>

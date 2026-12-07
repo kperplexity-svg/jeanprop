@@ -416,7 +416,34 @@ export async function ingestCandidateItem(
 }
 
 /**
- * Parses JSON, CSV, or RSS/XML product feeds (Shopee / Lazada Affiliate or Merchant feeds)
+ * RFC-4180 quote-aware CSV line splitter (handles commas inside quoted Thai product names)
+ */
+function splitCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "," && !inQuotes) {
+      out.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+/**
+ * Parses JSON, CSV (including Google Sheets & Shopee/Lazada exports), or RSS/XML product feeds
  */
 export function parseProductFeedPayload(
   rawText: string,
@@ -426,25 +453,64 @@ export function parseProductFeedPayload(
   const trimmed = rawText.trim();
   const items: CandidateFeedItem[] = [];
 
-  // 1. JSON array or { items / products / data: [...] }
+  // 1. JSON array or Shopee Affiliate / Lazada / Merchant JSON envelopes
   if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
     try {
-      const json = JSON.parse(trimmed) as unknown;
-      const arr = Array.isArray(json)
+      const json = JSON.parse(trimmed) as Record<string, unknown>;
+      const dataObj =
+        json && typeof json.data === "object" && json.data !== null
+          ? (json.data as Record<string, unknown>)
+          : null;
+      const productOfferV2 =
+        dataObj && typeof dataObj.productOfferV2 === "object" && dataObj.productOfferV2 !== null
+          ? (dataObj.productOfferV2 as Record<string, unknown>)
+          : null;
+
+      const arr: unknown[] = Array.isArray(json)
         ? json
-        : Array.isArray((json as Record<string, unknown>).items)
-          ? ((json as Record<string, unknown>).items as unknown[])
-          : Array.isArray((json as Record<string, unknown>).products)
-            ? ((json as Record<string, unknown>).products as unknown[])
-            : Array.isArray((json as Record<string, unknown>).data)
-              ? ((json as Record<string, unknown>).data as unknown[])
-              : [];
+        : Array.isArray(json.items)
+          ? json.items
+          : Array.isArray(json.products)
+            ? json.products
+            : Array.isArray(json.offers)
+              ? json.offers
+              : Array.isArray(json.data)
+                ? json.data
+                : Array.isArray(dataObj?.products)
+                  ? (dataObj.products as unknown[])
+                  : Array.isArray(dataObj?.list)
+                    ? (dataObj.list as unknown[])
+                    : Array.isArray(productOfferV2?.nodes)
+                      ? (productOfferV2.nodes as unknown[])
+                      : [];
+
       for (const row of arr) {
         if (!row || typeof row !== "object") continue;
         const r = row as Record<string, unknown>;
-        const title = String(r.title || r.name || r.product_name || "").trim();
-        const img = String(r.image_url || r.image || r.image_link || r.picture || "").trim();
-        const url = String(r.source_url || r.url || r.link || r.product_url || "").trim();
+        const title = String(
+          r.title || r.productName || r.item_name || r.name || r.product_name || r["ชื่อสินค้า"] || ""
+        ).trim();
+        const img = String(
+          r.image_url ||
+            r.imageUrl ||
+            r.image ||
+            r.image_link ||
+            r.product_image ||
+            r.cover_image ||
+            r.picture ||
+            r["ลิงก์รูปภาพ"] ||
+            ""
+        ).trim();
+        const url = String(
+          r.source_url ||
+            r.offerLink ||
+            r.productLink ||
+            r.url ||
+            r.link ||
+            r.product_url ||
+            r["ลิงก์สินค้า"] ||
+            ""
+        ).trim();
         if (title && img.startsWith("http")) {
           items.push({
             title,
@@ -482,16 +548,31 @@ export function parseProductFeedPayload(
     return items;
   }
 
-  // 3. Simple CSV (header: title,image_url,url,...)
-  const lines = trimmed.split(/\r?\n/).filter(Boolean);
+  // 3. RFC-4180 CSV (Shopee Seller / Lazada Affiliate / Google Sheets CSV)
+  const lines = trimmed.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length >= 2) {
-    const headers = lines[0].split(",").map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ""));
-    const tIdx = headers.findIndex((h) => ["title", "name", "product_name"].includes(h));
-    const iIdx = headers.findIndex((h) => ["image_url", "image", "image_link", "picture"].includes(h));
-    const uIdx = headers.findIndex((h) => ["url", "link", "source_url", "product_url"].includes(h));
+    const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase().replace(/^\ufeff/, ""));
+    const tIdx = headers.findIndex((h) =>
+      ["title", "name", "product_name", "productname", "item_name", "ชื่อสินค้า"].includes(h)
+    );
+    const iIdx = headers.findIndex((h) =>
+      [
+        "image_url",
+        "imageurl",
+        "image",
+        "image_link",
+        "product_image",
+        "cover_image",
+        "picture",
+        "ลิงก์รูปภาพ",
+      ].includes(h)
+    );
+    const uIdx = headers.findIndex((h) =>
+      ["url", "link", "source_url", "product_url", "offerlink", "productlink", "ลิงก์สินค้า"].includes(h)
+    );
     if (tIdx >= 0 && iIdx >= 0) {
-      for (const line of lines.slice(1, 50)) {
-        const cols = line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+      for (const line of lines.slice(1, 60)) {
+        const cols = splitCsvLine(line);
         const title = cols[tIdx] || "";
         const img = cols[iIdx] || "";
         const url = uIdx >= 0 ? cols[uIdx] || "" : "";
@@ -502,6 +583,100 @@ export function parseProductFeedPayload(
     }
   }
   return items;
+}
+
+/**
+ * Sample JSON Feed for Testing & Demonstrating Shopee/Lazada Schema
+ */
+export function getSampleFeedPayload(platform: "shopee" | "lazada", cdnUrl: string): Record<string, unknown> {
+  const cdn = cdnUrl.replace(/\/$/, "");
+  if (platform === "lazada") {
+    return {
+      platform: "lazada",
+      schema: "jeansprop_auto_feed_v1",
+      updated_at: new Date().toISOString(),
+      items: [
+        {
+          title: "กางเกงยีนส์ขากระบอกตรง เอวสูง สีบลูคลาสสิก ผ้าไม่ยืด ทรงสวย",
+          image_url: `${cdn}/legacy/archive/gallery23_04.jpg`,
+          source_url: "https://www.lazada.co.th/products/sample-classic-straight-blue",
+          description: "กางเกงยีนส์ขากระบอกตรงทรงสวยสำหรับร้านค้าปลีก",
+        },
+        {
+          title: "กางเกงยีนส์แฟชั่นผู้หญิง แต่งขาดเบาๆ สีฟอกวินเทจ",
+          image_url: `${cdn}/legacy/archive/gallery23_05.jpg`,
+          source_url: "https://www.lazada.co.th/products/sample-vintage-washed-denim",
+          description: "ยีนส์สีฟอกวินเทจคัดเกรดสำหรับร้านค้าออนไลน์",
+        },
+      ],
+    };
+  }
+  return {
+    platform: "shopee",
+    schema: "jeansprop_auto_feed_v1",
+    updated_at: new Date().toISOString(),
+    items: [
+      {
+        title: "กางเกงยีนส์แฟชั่นผู้หญิง เอวสูงทรงกระบอก สีบลูอ่อน",
+        image_url: `${cdn}/legacy/archive/gallery23_06.jpg`,
+        source_url: "https://shopee.co.th/sample-light-blue-straight-jeans",
+        description: "ยีนส์แฟชั่นขายส่งคัดทรงเอวสูง",
+      },
+      {
+        title: "กางเกงยีนส์ทรงบอยฟอกนุ่ม พับขาได้ ใส่สบาย",
+        image_url: `${cdn}/legacy/archive/gallery23_07.jpg`,
+        source_url: "https://shopee.co.th/sample-soft-boyfriend-jeans",
+        description: "ยีนส์ทรงบอยฟอกนุ่มสำหรับตลาดนัดและไลฟ์สด",
+      },
+    ],
+  };
+}
+
+/**
+ * Bulk Import pasted CSV / JSON / XML directly from /admin (capped at 5 per call for Worker CPU safety)
+ */
+export async function ingestBulkPayload(
+  env: Env,
+  rawPayload: string,
+  platform: string,
+  defaultCategory: string
+): Promise<Record<string, unknown>> {
+  const candidates = parseProductFeedPayload(rawPayload, platform, defaultCategory);
+  if (!candidates.length) {
+    return {
+      ok: false,
+      error:
+        "ไม่พบรายการที่ถูกต้อง กรุณาตรวจสอบหัวตาราง (ต้องมี title/product_name และ image_url ที่ขึ้นต้นด้วย https://)",
+    };
+  }
+
+  let imported = 0;
+  let rejected = 0;
+  let skipped = 0;
+  const results: Array<Record<string, unknown>> = [];
+
+  for (const item of candidates.slice(0, 5)) {
+    try {
+      const r = await ingestCandidateItem(env, item, null);
+      if (r.action === "imported_ai_regen") imported++;
+      else if (r.action.startsWith("rejected")) rejected++;
+      else skipped++;
+      results.push({ title: item.title.slice(0, 60), ...r });
+    } catch (err) {
+      skipped++;
+      results.push({ title: item.title.slice(0, 60), ok: false, action: "error", reason: String(err) });
+    }
+  }
+
+  return {
+    ok: true,
+    parsedCount: candidates.length,
+    processedCount: Math.min(candidates.length, 5),
+    imported,
+    rejected_text_overlay: rejected,
+    skipped,
+    results,
+  };
 }
 
 /**
@@ -552,11 +727,14 @@ export async function syncAllEnabledFeeds(env: Env): Promise<Record<string, unkn
     }
   }
 
-  return { syncedFeeds: summary.length, details: summary };
+  const out = { ranAt: new Date().toISOString(), syncedFeeds: summary.length, details: summary };
+  await env.SEO_CACHE.put("cron:last_feed_sync", JSON.stringify(out), { expirationTtl: 86400 * 14 });
+  return out;
 }
 
 /**
  * Scheduled Auto SEO Article Generator (Topical Authority Autopilot for "ขายส่งกางเกงยีนส์")
+ * Automatically brainstorms fresh non-duplicate Thai wholesale denim topics after curated backlog completes.
  */
 const SEO_TOPIC_BACKLOG = [
   {
@@ -581,12 +759,44 @@ const SEO_TOPIC_BACKLOG = [
   },
 ];
 
+const COVER_POOL = [
+  "https://cdn.jeansprop.com/products/baggy-wide-leg-denim-2026.webp",
+  "https://cdn.jeansprop.com/site/denim-craft-xl.webp",
+  "https://cdn.jeansprop.com/products/womens-white-fashion-jeans.webp",
+  "https://cdn.jeansprop.com/products/mens-selvedge-straight-jeans.webp",
+  "https://cdn.jeansprop.com/products/womens-distressed-fashion-jeans-01.webp",
+];
+
 export async function generateNextSeoArticle(env: Env): Promise<Record<string, unknown>> {
-  const existing = await env.DB.prepare(`SELECT slug FROM articles`).all<{ slug: string }>();
+  const existing = await env.DB.prepare(`SELECT slug, title_th FROM articles`).all<{
+    slug: string;
+    title_th: string;
+  }>();
   const existingSlugs = new Set((existing.results || []).map((r) => r.slug));
-  const next = SEO_TOPIC_BACKLOG.find((t) => !existingSlugs.has(t.slug));
+  let next = SEO_TOPIC_BACKLOG.find((t) => !existingSlugs.has(t.slug));
+
+  // If curated backlog is exhausted, automatically brainstorm a fresh non-duplicate 2026 SEO topic
   if (!next) {
-    return { ok: true, skipped: true, message: "All backlog SEO topics already published" };
+    const usedTitles = (existing.results || []).map((r) => r.title_th).slice(0, 20).join(" | ");
+    const ideaPrompt = `เสนอหัวข้อบทความ SEO ภาษาไทยใหม่ 1 เรื่องสำหรับธุรกิจ "ขายส่งกางเกงยีนส์" ที่ไม่ซ้ำกับหัวข้อเดิมเหล่านี้: ${usedTitles}
+ตอบกลับเป็น JSON เท่านั้น: {"slug_en":"lowercase-hyphen-seo-slug","topic_th":"หัวข้อภาษาไทยที่น่าสนใจสำหรับเจ้าของร้านเสื้อผ้า"}`;
+    const ideaRes = (await (env.AI as unknown as { run: (m: string, i: unknown) => Promise<unknown> }).run(
+      "@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+      { messages: [{ role: "user", content: ideaPrompt }], max_tokens: 220, temperature: 0.7 }
+    )) as { response?: string; choices?: Array<{ message?: { content?: string } }> };
+    const ideaParsed = extractJsonObject(
+      typeof ideaRes?.response === "string"
+        ? ideaRes.response
+        : ideaRes?.choices?.[0]?.message?.content || ""
+    );
+    if (!ideaParsed?.topic_th) {
+      return { ok: false, error: "Could not brainstorm new SEO topic" };
+    }
+    next = {
+      slug: slugifyAscii(String(ideaParsed.slug_en || "wholesale-denim-guide"), "denim-guide"),
+      topic: String(ideaParsed.topic_th),
+      cover: COVER_POOL[existingSlugs.size % COVER_POOL.length],
+    };
   }
 
   const prompt = `คุณคือบรรณาธิการ SEO ภาษาไทยผู้เชี่ยวชาญธุรกิจ "ขายส่งกางเกงยีนส์" ของเว็บ jeansprop.com
@@ -640,5 +850,12 @@ export async function generateNextSeoArticle(env: Env): Promise<Record<string, u
   await env.SEO_CACHE.delete("sitemap:blog");
   await pingIndexNow(env, [`${env.SITE_URL}/blog/${next.slug}`, `${env.SITE_URL}/blog`]);
 
-  return { ok: true, publishedSlug: next.slug, title: parsed.title_th };
+  const out = {
+    ok: true,
+    ranAt: new Date().toISOString(),
+    publishedSlug: next.slug,
+    title: String(parsed.title_th),
+  };
+  await env.SEO_CACHE.put("cron:last_article_gen", JSON.stringify(out), { expirationTtl: 86400 * 30 });
+  return out;
 }

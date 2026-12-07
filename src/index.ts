@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import {
   generateNextSeoArticle,
+  getSampleFeedPayload,
+  ingestBulkPayload,
   ingestCandidateItem,
   syncAllEnabledFeeds,
 } from "./autopilot";
@@ -141,7 +143,9 @@ app.use("*", async (c, next) => {
   await next();
 });
 
-// 2. SEO & Machine Discovery Endpoints
+// 2. SEO, Favicon & Machine Discovery Endpoints
+app.get("/favicon.ico", (c) => c.redirect("/favicon.svg", 301));
+
 app.get("/robots.txt", (c) => {
   return new Response(buildRobotsTxt(c.env.SITE_URL.replace(/\/$/, "")), {
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" },
@@ -476,13 +480,20 @@ app.post("/api/inquiry", async (c) => {
     return c.json({ ok: false, error: tsCheck.reason || "Anti-spam verification failed" }, 403);
   }
 
-  let selectedItems: Array<{ sku: string; title: string }> = [];
+  let selectedItems: Array<{ sku: string; title: string; qty?: number }> = [];
   try {
     const parsed = JSON.parse(body.selected_items || "[]");
     if (Array.isArray(parsed)) {
       selectedItems = parsed
         .slice(0, 30)
-        .map((x) => ({ sku: String(x.sku || "").slice(0, 32), title: String(x.title || "").slice(0, 120) }))
+        .map((x) => {
+          const qty = Number(x.qty);
+          return {
+            sku: String(x.sku || "").slice(0, 32),
+            title: String(x.title || "").slice(0, 120),
+            ...(Number.isFinite(qty) && qty > 0 ? { qty: Math.min(500, Math.round(qty)) } : {}),
+          };
+        })
         .filter((x) => x.sku || x.title);
     }
   } catch {}
@@ -539,19 +550,31 @@ app.get("/admin", async (c) => {
   if (!authed) {
     return htmlResp(renderAdminPage(c.env, false), 200, 0);
   }
-  const [leads, feeds, logs, redirects, hits, pCnt, aCnt, lCnt, rCnt] = await Promise.all([
-    c.env.DB.prepare(`SELECT * FROM inquiries ORDER BY id DESC LIMIT 30`).all<InquiryRow>(),
-    c.env.DB.prepare(`SELECT * FROM feed_sources ORDER BY id DESC`).all<FeedSourceRow>(),
-    c.env.DB.prepare(`SELECT * FROM ingestion_logs ORDER BY id DESC LIMIT 30`).all<IngestionLogRow>(),
-    c.env.DB.prepare(`SELECT * FROM legacy_redirects ORDER BY hit_count DESC, id ASC`).all<LegacyRedirectRow>(),
-    c.env.DB.prepare(
-      `SELECT path, hit_count, referer, last_seen_at FROM legacy_hits WHERE resolved = 0 ORDER BY hit_count DESC LIMIT 30`
-    ).all<{ path: string; hit_count: number; referer: string; last_seen_at: string }>(),
-    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM products WHERE status = 'published'`).first<{ n: number }>(),
-    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM articles WHERE status = 'published'`).first<{ n: number }>(),
-    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM inquiries`).first<{ n: number }>(),
-    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM ingestion_logs WHERE action_taken = 'rejected_text_overlay'`).first<{ n: number }>(),
-  ]);
+  const [leads, feeds, logs, redirects, hits, pCnt, aCnt, lCnt, rCnt, lastFeedRaw, lastArtRaw] =
+    await Promise.all([
+      c.env.DB.prepare(`SELECT * FROM inquiries ORDER BY id DESC LIMIT 30`).all<InquiryRow>(),
+      c.env.DB.prepare(`SELECT * FROM feed_sources ORDER BY id DESC`).all<FeedSourceRow>(),
+      c.env.DB.prepare(`SELECT * FROM ingestion_logs ORDER BY id DESC LIMIT 30`).all<IngestionLogRow>(),
+      c.env.DB.prepare(`SELECT * FROM legacy_redirects ORDER BY hit_count DESC, id ASC`).all<LegacyRedirectRow>(),
+      c.env.DB.prepare(
+        `SELECT path, hit_count, referer, last_seen_at FROM legacy_hits WHERE resolved = 0 ORDER BY hit_count DESC LIMIT 30`
+      ).all<{ path: string; hit_count: number; referer: string; last_seen_at: string }>(),
+      c.env.DB.prepare(`SELECT COUNT(*) AS n FROM products WHERE status = 'published'`).first<{ n: number }>(),
+      c.env.DB.prepare(`SELECT COUNT(*) AS n FROM articles WHERE status = 'published'`).first<{ n: number }>(),
+      c.env.DB.prepare(`SELECT COUNT(*) AS n FROM inquiries`).first<{ n: number }>(),
+      c.env.DB.prepare(`SELECT COUNT(*) AS n FROM ingestion_logs WHERE action_taken = 'rejected_text_overlay'`).first<{ n: number }>(),
+      c.env.SEO_CACHE.get("cron:last_feed_sync"),
+      c.env.SEO_CACHE.get("cron:last_article_gen"),
+    ]);
+
+  const parseJsonSafe = (raw: string | null): Record<string, unknown> | null => {
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  };
 
   return htmlResp(
     renderAdminPage(c.env, true, {
@@ -565,6 +588,10 @@ app.get("/admin", async (c) => {
         articles: aCnt?.n || 0,
         leads: lCnt?.n || 0,
         rejectedText: rCnt?.n || 0,
+      },
+      cronStatus: {
+        lastFeedSync: parseJsonSafe(lastFeedRaw),
+        lastArticleGen: parseJsonSafe(lastArtRaw),
       },
     }),
     200,
@@ -631,6 +658,30 @@ app.post("/api/admin/feeds", async (c) => {
   return c.json({ ok: true, message: "บันทึกฟีดเรียบร้อย พร้อมดึงอัตโนมัติทุก 6 ชั่วโมง" });
 });
 
+app.patch("/api/admin/feeds/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isFinite(id)) return c.json({ ok: false, error: "Invalid feed id" }, 400);
+  const body = (await c.req.json().catch(() => ({}))) as { enabled?: number; feed_url?: string };
+  if (typeof body.enabled === "number") {
+    await c.env.DB.prepare(`UPDATE feed_sources SET enabled = ?, last_status = ? WHERE id = ?`)
+      .bind(body.enabled ? 1 : 0, body.enabled ? "ready" : "paused", id)
+      .run();
+  }
+  if (typeof body.feed_url === "string" && body.feed_url.startsWith("http")) {
+    await c.env.DB.prepare(`UPDATE feed_sources SET feed_url = ? WHERE id = ?`)
+      .bind(body.feed_url.trim(), id)
+      .run();
+  }
+  return c.json({ ok: true, id, enabled: body.enabled });
+});
+
+app.delete("/api/admin/feeds/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isFinite(id)) return c.json({ ok: false, error: "Invalid feed id" }, 400);
+  await c.env.DB.prepare(`DELETE FROM feed_sources WHERE id = ?`).bind(id).run();
+  return c.json({ ok: true, deletedId: id });
+});
+
 app.post("/api/admin/sync-feeds", async (c) => {
   const result = await syncAllEnabledFeeds(c.env);
   return c.json({ ok: true, ...result });
@@ -651,6 +702,20 @@ app.post("/api/admin/ingest-item", async (c) => {
   return c.json(result);
 });
 
+app.post("/api/admin/import-bulk", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, string>;
+  if (!body.payload || !body.payload.trim()) {
+    return c.json({ ok: false, error: "payload (CSV/JSON/XML) is required" }, 400);
+  }
+  const result = await ingestBulkPayload(
+    c.env,
+    body.payload,
+    body.platform || "shopee",
+    body.default_category || "womens-jeans"
+  );
+  return c.json(result);
+});
+
 app.post("/api/admin/generate-article", async (c) => {
   const result = await generateNextSeoArticle(c.env);
   return c.json(result);
@@ -665,7 +730,7 @@ app.post("/api/admin/test-email", async (c) => {
     customerEmail: "",
     businessType: "ทดสอบระบบ Cloudflare Email Routing",
     quantityTier: "30–49 ตัว (ทดสอบ)",
-    selectedItems: [{ sku: "JP-W001", title: "กางเกงยีนส์แฟชั่นผู้หญิง สีขาวออฟไวท์" }],
+    selectedItems: [{ sku: "JP-W001", title: "กางเกงยีนส์แฟชั่นผู้หญิง สีขาวออฟไวท์", qty: 20 }],
     message: "หากคุณได้รับอีเมลนี้ แปลว่าระบบรับคำขอราคาส่งจาก jeansprop.com ยิงตรงเข้า k.wonglomnil@hotmail.com พร้อมใช้งาน 100% ครับ",
     sourcePage: "/admin",
     ipCountry: "TH",
@@ -695,26 +760,66 @@ app.post("/api/admin/ping-indexnow", async (c) => {
   return c.json({ ok: true, submittedCount: urls.length });
 });
 
-// Sample Shopee/Lazada feed JSON endpoint (demonstrates schema for auto-sync)
+// Live Sample Shopee/Lazada Feed JSON Endpoints (demonstrates auto-sync schema & allows 1-click testing)
+app.get("/api/feed-sample/shopee-denim.json", (c) => {
+  return c.json(getSampleFeedPayload("shopee", c.env.CDN_URL), 200, {
+    "Cache-Control": "public, max-age=300",
+  });
+});
+
+app.get("/api/feed-sample/lazada-denim.json", (c) => {
+  return c.json(getSampleFeedPayload("lazada", c.env.CDN_URL), 200, {
+    "Cache-Control": "public, max-age=300",
+  });
+});
+
 app.get("/api/health", async (c) => {
-  const counts = await c.env.DB.prepare(
-    `SELECT
-      (SELECT COUNT(*) FROM products WHERE status='published') AS products,
-      (SELECT COUNT(*) FROM categories WHERE active=1) AS categories,
-      (SELECT COUNT(*) FROM articles WHERE status='published') AS articles,
-      (SELECT COUNT(*) FROM legacy_redirects) AS redirects`
-  ).first();
-  return c.json({ ok: true, service: "jeansprop", timestamp: new Date().toISOString(), counts });
+  const [counts, lastFeedRaw, lastArtRaw] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM products WHERE status='published') AS products,
+        (SELECT COUNT(*) FROM categories WHERE active=1) AS categories,
+        (SELECT COUNT(*) FROM articles WHERE status='published') AS articles,
+        (SELECT COUNT(*) FROM legacy_redirects) AS redirects,
+        (SELECT COUNT(*) FROM feed_sources WHERE enabled=1) AS enabled_feeds,
+        (SELECT COUNT(*) FROM feed_sources) AS total_feeds`
+    ).first(),
+    c.env.SEO_CACHE.get("cron:last_feed_sync"),
+    c.env.SEO_CACHE.get("cron:last_article_gen"),
+  ]);
+  const safeParse = (s: string | null) => {
+    if (!s) return null;
+    try {
+      return JSON.parse(s);
+    } catch {
+      return null;
+    }
+  };
+  return c.json({
+    ok: true,
+    service: "jeansprop",
+    timestamp: new Date().toISOString(),
+    counts,
+    autopilot: {
+      crons: ["0 */6 * * *", "0 2 * * 2,5"],
+      lastFeedSync: safeParse(lastFeedRaw),
+      lastArticleGen: safeParse(lastArtRaw),
+    },
+  });
 });
 
 // 6. 404 Handler + Automatic Edge Legacy-Link Radar
 app.notFound(async (c) => {
   const url = new URL(c.req.url);
-  // Ignore common static scanner noise, record real legacy paths in D1 Radar
-  if (
-    !/\.(php|env|git|asp|aspx|jsp|cgi|sql|zip|tar|gz|bak)$/i.test(url.pathname) &&
-    !url.pathname.startsWith("/wp-")
-  ) {
+  // Ignore bot vulnerability scanners and dotfiles; record genuine legacy paths only
+  const isScannerNoise =
+    url.pathname.includes("/.") ||
+    url.pathname.startsWith("/wp-") ||
+    url.pathname === "/favicon.ico" ||
+    /\.(php|env|git|asp|aspx|jsp|cgi|sql|zip|tar|gz|bak|yml|yaml|db|ini|cfg|log|conf)$/i.test(
+      url.pathname
+    );
+  if (!isScannerNoise) {
     c.executionCtx.waitUntil(
       c.env.DB.prepare(
         `INSERT INTO legacy_hits (path, query_sample, referer, user_agent, hit_count)
