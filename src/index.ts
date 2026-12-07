@@ -4,6 +4,7 @@ import {
   getSampleFeedPayload,
   ingestBulkPayload,
   ingestCandidateItem,
+  normalizeFeedUrl,
   syncAllEnabledFeeds,
 } from "./autopilot";
 import { sendLeadEmail } from "./email";
@@ -649,13 +650,14 @@ app.put("/api/admin/media/*", async (c) => {
 app.post("/api/admin/feeds", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, string>;
   if (!body.name || !body.feed_url) return c.json({ ok: false, error: "name and feed_url required" }, 400);
+  const normalizedUrl = normalizeFeedUrl(body.feed_url);
   await c.env.DB.prepare(
     `INSERT OR REPLACE INTO feed_sources (name, platform, feed_url, default_category, enabled, last_status)
      VALUES (?, ?, ?, ?, 1, 'ready')`
   )
-    .bind(body.name, body.platform || "shopee", body.feed_url, body.default_category || "womens-jeans")
+    .bind(body.name, body.platform || "shopee", normalizedUrl, body.default_category || "womens-jeans")
     .run();
-  return c.json({ ok: true, message: "บันทึกฟีดเรียบร้อย พร้อมดึงอัตโนมัติทุก 6 ชั่วโมง" });
+  return c.json({ ok: true, feed_url: normalizedUrl, message: "บันทึกฟีดเรียบร้อย พร้อมดึงอัตโนมัติทุก 6 ชั่วโมง" });
 });
 
 app.patch("/api/admin/feeds/:id", async (c) => {

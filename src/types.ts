@@ -15,6 +15,8 @@ export interface Env {
   INDEXNOW_KEY: string;
   TURNSTILE_SECRET?: string;
   ADMIN_TOKEN?: string;
+  SHOPEE_APP_ID?: string;
+  SHOPEE_APP_SECRET?: string;
   CONTENTPEN_WEBHOOK_SECRET?: string;
 }
 

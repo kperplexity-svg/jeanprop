@@ -586,7 +586,21 @@ export function parseProductFeedPayload(
 }
 
 /**
- * Sample JSON Feed for Testing & Demonstrating Shopee/Lazada Schema
+ * Auto-converts any pasted Google Sheets browser link (/edit?gid=...) into a direct CSV export URL
+ */
+export function normalizeFeedUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  const sheetMatch = trimmed.match(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (sheetMatch && !trimmed.includes("/export?") && !trimmed.includes("output=csv")) {
+    const gidMatch = trimmed.match(/[?&#]gid=([0-9]+)/);
+    const gidParam = gidMatch ? `&gid=${gidMatch[1]}` : "";
+    return `https://docs.google.com/spreadsheets/d/${sheetMatch[1]}/export?format=csv${gidParam}`;
+  }
+  return trimmed;
+}
+
+/**
+ * Sample JSON Feed using real verified clean R2 archive images (supports 1-click Auto-Sync)
  */
 export function getSampleFeedPayload(platform: "shopee" | "lazada", cdnUrl: string): Record<string, unknown> {
   const cdn = cdnUrl.replace(/\/$/, "");
@@ -597,16 +611,16 @@ export function getSampleFeedPayload(platform: "shopee" | "lazada", cdnUrl: stri
       updated_at: new Date().toISOString(),
       items: [
         {
-          title: "กางเกงยีนส์ขากระบอกตรง เอวสูง สีบลูคลาสสิก ผ้าไม่ยืด ทรงสวย",
-          image_url: `${cdn}/legacy/archive/gallery23_04.jpg`,
-          source_url: "https://www.lazada.co.th/products/sample-classic-straight-blue",
-          description: "กางเกงยีนส์ขากระบอกตรงทรงสวยสำหรับร้านค้าปลีก",
+          title: "กางเกงยีนส์ทรงกระบอกสลิม เอวสูง แต่งกรีดหน้าขา สีบลูกลาง ปลายรุ่ย",
+          image_url: `${cdn}/legacy/archive/gallery23_08.jpg`,
+          source_url: "https://www.lazada.co.th/products/jeansprop-auto-slim-slit-blue",
+          description: "กางเกงยีนส์ทรงกระบอกสลิมเอวสูงแต่งกรีดเบาๆ ปลายขารุ่ย พร้อมส่งขายส่ง",
         },
         {
-          title: "กางเกงยีนส์แฟชั่นผู้หญิง แต่งขาดเบาๆ สีฟอกวินเทจ",
-          image_url: `${cdn}/legacy/archive/gallery23_05.jpg`,
-          source_url: "https://www.lazada.co.th/products/sample-vintage-washed-denim",
-          description: "ยีนส์สีฟอกวินเทจคัดเกรดสำหรับร้านค้าออนไลน์",
+          title: "กระโปรงยีนส์สั้นทรงเอ เอวสูง แต่งขาดวินเทจ ปลายรุ่ย",
+          image_url: `${cdn}/legacy/archive/gallery23_01.jpg`,
+          source_url: "https://www.lazada.co.th/products/jeansprop-auto-distressed-skirt",
+          description: "กระโปรงยีนส์สั้นทรงเอแต่งขาดวินเทจ ขายง่ายตลอดทั้งปี",
         },
       ],
     };
@@ -617,19 +631,50 @@ export function getSampleFeedPayload(platform: "shopee" | "lazada", cdnUrl: stri
     updated_at: new Date().toISOString(),
     items: [
       {
-        title: "กางเกงยีนส์แฟชั่นผู้หญิง เอวสูงทรงกระบอก สีบลูอ่อน",
+        title: "กางเกงยีนส์แฟชั่นผู้หญิง ทรงกระบอกเอวสูง แต่งขาดปลายขา สีฟ้าฟอกวินเทจ",
         image_url: `${cdn}/legacy/archive/gallery23_06.jpg`,
-        source_url: "https://shopee.co.th/sample-light-blue-straight-jeans",
-        description: "ยีนส์แฟชั่นขายส่งคัดทรงเอวสูง",
+        source_url: "https://shopee.co.th/jeansprop-auto-hem-distressed-blue",
+        description: "ยีนส์แฟชั่นเอวสูงแต่งขาดช่วงข้อเท้าสไตล์เกาหลี คละไซส์ได้",
       },
       {
-        title: "กางเกงยีนส์ทรงบอยฟอกนุ่ม พับขาได้ ใส่สบาย",
-        image_url: `${cdn}/legacy/archive/gallery23_07.jpg`,
-        source_url: "https://shopee.co.th/sample-soft-boyfriend-jeans",
-        description: "ยีนส์ทรงบอยฟอกนุ่มสำหรับตลาดนัดและไลฟ์สด",
+        title: "กางเกงยีนส์สีขาวแฟชั่นเอวสูง (ภาพมีลายน้ำทดสอบระบบคัดกรอง)",
+        image_url: `${cdn}/legacy/archive/gallery23_09.jpg`,
+        source_url: "https://shopee.co.th/jeansprop-auto-watermark-filter-test",
+        description: "รายการทดสอบระบบคัดกรองลายน้ำอัตโนมัติ",
       },
     ],
   };
+}
+
+/**
+ * Optional Official Shopee Thailand Affiliate GraphQL Open API connector
+ * Activates automatically whenever SHOPEE_APP_ID & SHOPEE_APP_SECRET Worker secrets are configured.
+ */
+async function fetchShopeeAffiliateApiItems(env: Env): Promise<CandidateFeedItem[]> {
+  if (!env.SHOPEE_APP_ID || !env.SHOPEE_APP_SECRET) return [];
+  const keywords = ["กางเกงยีนส์ขากระบอก", "กางเกงยีนส์แบกกี้", "กางเกงยีนส์ผู้หญิงเอวสูง"];
+  const keyword = keywords[Math.floor(Date.now() / (6 * 3600 * 1000)) % keywords.length];
+  const payload = JSON.stringify({
+    query: `query { productOfferV2(keyword: "${keyword}", listType: 2, sortType: 2, limit: 8) { nodes { productName imageUrl offerLink productLink } } }`,
+  });
+  const ts = Math.floor(Date.now() / 1000);
+  const signInput = `${env.SHOPEE_APP_ID}${ts}${payload}${env.SHOPEE_APP_SECRET}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(signInput));
+  const signature = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  const resp = await fetch("https://open-api.affiliate.shopee.co.th/graphql", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `SHA256 Credential=${env.SHOPEE_APP_ID}, Timestamp=${ts}, Signature=${signature}`,
+    },
+    body: payload,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!resp.ok) throw new Error(`Shopee Affiliate API HTTP ${resp.status}`);
+  return parseProductFeedPayload(await resp.text(), "shopee", "womens-jeans");
 }
 
 /**
@@ -680,7 +725,7 @@ export async function ingestBulkPayload(
 }
 
 /**
- * Scheduled Sync across all enabled Shopee/Lazada Feed Sources (capped per run for CPU safety)
+ * Scheduled Sync across all enabled Shopee/Lazada Feed Sources + optional Shopee Affiliate Open API
  */
 export async function syncAllEnabledFeeds(env: Env): Promise<Record<string, unknown>> {
   const { results } = await env.DB.prepare(
@@ -688,14 +733,43 @@ export async function syncAllEnabledFeeds(env: Env): Promise<Record<string, unkn
   ).all<FeedSourceRow>();
 
   const summary: Array<Record<string, unknown>> = [];
+
+  // 1. Optional Native Shopee Affiliate Open API sync (when SHOPEE_APP_ID & SHOPEE_APP_SECRET are set)
+  if (env.SHOPEE_APP_ID && env.SHOPEE_APP_SECRET) {
+    try {
+      const apiItems = await fetchShopeeAffiliateApiItems(env);
+      let imported = 0;
+      let rejected = 0;
+      let skipped = 0;
+      for (const item of apiItems.slice(0, 5)) {
+        const res = await ingestCandidateItem(env, item, null);
+        if (res.action === "imported_ai_regen") imported++;
+        else if (res.action.startsWith("rejected")) rejected++;
+        else skipped++;
+      }
+      summary.push({ feed: "Shopee Affiliate Open API", candidates: apiItems.length, imported, rejected, skipped });
+    } catch (err) {
+      summary.push({ feed: "Shopee Affiliate Open API", error: String(err) });
+    }
+  }
+
+  // 2. Sync all enabled D1 feed_sources (JSON / CSV / Google Sheets / RSS/XML / Internal Sample)
   for (const feed of results || []) {
     try {
-      const resp = await fetch(feed.feed_url, {
-        headers: { "User-Agent": "JeansPropAutoSync/1.0" },
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const text = await resp.text();
+      let text = "";
+      if (feed.feed_url.includes("/api/feed-sample/shopee-denim.json")) {
+        text = JSON.stringify(getSampleFeedPayload("shopee", env.CDN_URL));
+      } else if (feed.feed_url.includes("/api/feed-sample/lazada-denim.json")) {
+        text = JSON.stringify(getSampleFeedPayload("lazada", env.CDN_URL));
+      } else {
+        const fetchUrl = normalizeFeedUrl(feed.feed_url);
+        const resp = await fetch(fetchUrl, {
+          headers: { "User-Agent": "JeansPropAutoSync/1.0" },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        text = await resp.text();
+      }
       const candidates = parseProductFeedPayload(text, feed.platform, feed.default_category);
 
       let imported = 0;
