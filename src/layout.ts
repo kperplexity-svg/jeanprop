@@ -275,7 +275,6 @@ export function renderProductCard(product: ProductRow, catMap: Map<string, Categ
     product.sku,
     product.title_th,
     product.subtitle_th,
-    catName,
     product.fit_type,
     product.wash_color,
     product.fabric_spec,

@@ -74,7 +74,7 @@ export function renderHomePage(
       <div class="hero-metrics">
         <div>
           <span class="metric-val">8+ ปี</span>
-          <span class="metric-lbl">ประสบการณ์ขายส่งยีนส์</span>
+          <span class="metric-lbl">ประสบการณ์ขายส่ง</span>
         </div>
         <div>
           <span class="metric-val">คละแบบได้</span>
